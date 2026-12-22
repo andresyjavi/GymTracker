@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-I5mU81t9HLguFQS6b/jR9HNnvxONm6iS2gxkG4JYQmI=' 'sha256-jYVlhwNTVnllrrtCVfPwZOuFAXuQq+x0RqYRrQF7InY=' 'sha256-cINGrLCg5058ouSa7LXYY9/Dg0Bxic//OWWtKiaZHxM=' 'sha256-PfobfuNOQR6VNjjqXvaSZIEDytA/iSKGp3rIRKPNg7c='; connect-src 'self' https://tvukrwgvtpfogjmbgsnj.supabase.co; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-vL9YHMpeYz+aow5wEAQW2W9dmDhquPsJMbSebtkC0ao=' 'sha256-jYVlhwNTVnllrrtCVfPwZOuFAXuQq+x0RqYRrQF7InY=' 'sha256-mT/UvrsU+b+EQ1fM4ZyjwOp7s42MfXQBCgEJt+7naDE=' 'sha256-PfobfuNOQR6VNjjqXvaSZIEDytA/iSKGp3rIRKPNg7c='; connect-src 'self' https://tvukrwgvtpfogjmbgsnj.supabase.co; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>html,body{margin:0}body{font-size:14px}img{max-width:100%}[hidden]{display:none!important}:root{padding-top:env(safe-area-inset-top,0px)}</style>
 <meta name="gt-social" content="{&quot;url&quot;: &quot;https://tvukrwgvtpfogjmbgsnj.supabase.co&quot;, &quot;key&quot;: &quot;sb_publishable_NNHHS5Iwtr7ho2OK_os2ig_c58Mkj3o&quot;}">
@@ -1495,10 +1495,19 @@ table.data td.lead { color: var(--accent); font-weight: 700; }
     return summary;
   }
   const KIND_CODE = { normal: 'n', warmup: 'w', drop: 'd' };
+  /** Añade el cardio de la sesión al resumen compartido; las sesiones sin cardio quedan exactamente igual que antes. */
+  function withCardio(s, helpers, o) {
+    const cardio = (s.exercises || []).map((e) => ({
+      name: helpers.exerciseName(e.exerciseId),
+      sets: cardioSets(e).slice(0, 20).map((x) => [x.duration || null, x.distance || null, x.steps || null, x.level || null, x.kcal || null]),
+    })).filter((e) => e.sets.length).slice(0, 20);
+    if (cardio.length) o.cardio = cardio;
+    return o;
+  }
   /** Sesiones terminadas de las últimas 12 semanas, con sus ejercicios y series completadas. */
   function recentSessionsForShare(sessions, helpers, now, withWeights) {
     const since = addDays(startOfWeek(now), -77);
-    return doneSessions(sessions).filter((s) => toDate(s.startedAt) >= since).slice(-60).map((s) => ({
+    return doneSessions(sessions).filter((s) => toDate(s.startedAt) >= since).slice(-60).map((s) => withCardio(s, helpers, {
       date: dayKey(s.startedAt),
       time: String(toDate(s.startedAt).getHours()).padStart(2, '0') + ':' + String(toDate(s.startedAt).getMinutes()).padStart(2, '0'),
       type: s.type,
@@ -1606,6 +1615,16 @@ table.data td.lead { color: var(--accent); font-weight: 700; }
             const reps = cleanNum(t[1], 0, 500, 0);
             if (reps === null) return null;
             return [out.weights ? cleanNum(t[0], 0, 1000, 2) : null, reps, t[2] === 'w' || t[2] === 'd' ? t[2] : 'n'];
+          }).filter(Boolean);
+          return sets.length ? { name, sets } : null;
+        }).filter(Boolean),
+        cardio: (Array.isArray(x.cardio) ? x.cardio : []).slice(0, 20).map((e) => {
+          const name = e && cleanStr(e.name, 80);
+          if (!name) return null;
+          const sets = (Array.isArray(e.sets) ? e.sets : []).slice(0, 20).map((t) => {
+            if (!Array.isArray(t)) return null;
+            const v = [cleanNum(t[0], 0, 1440, 2), cleanNum(t[1], 0, 1000, 2), cleanNum(t[2], 0, 100000, 0), cleanNum(t[3], 0, 100, 1), cleanNum(t[4], 0, 20000, 0)];
+            return v.some((n) => n) ? v : null;
           }).filter(Boolean);
           return sets.length ? { name, sets } : null;
         }).filter(Boolean),
@@ -4216,7 +4235,7 @@ function viewCalendar() {
       const k = S.dayKey(day), a = act[k];
       if (day > new Date()) { cols.push('<span class="c future"></span>'); continue; }
       const lvl = a ? Math.max(1, S.intensityLevel(a.workSets, maxSets)) : 0;
-      cols.push(`<span class="c ${lvl ? 'l' + lvl : ''}" title="${esc(fmtDate(day) + (a ? ': ' + plural(a.workSets, 'serie', 'series') + ', ' + fmtVol(a.volume) : ': sin entrenar'))}"></span>`);
+      cols.push(`<span class="c ${lvl ? 'l' + lvl : ''}" title="${esc(fmtDate(day) + (a ? ': ' + (a.workSets || !a.cardioMin ? plural(a.workSets, 'serie', 'series') + ', ' + fmtVol(a.volume) : 'cardio ' + fmtMin(a.cardioMin)) : ': sin entrenar'))}"></span>`);
     }
   }
   return `
@@ -5399,12 +5418,20 @@ async function onSocialSubmit(form) {
 
 // ---------------------------------------------------------------- calendario del grupo
 function sessionTitle(x) { return x.name || C.TYPE_LABELS[x.type] || 'Sesión'; }
+/** Minutos de cardio de una sesión compartida (la suma de sus series). */
+/** Resumen de una línea del cardio de una sesión compartida: «49 min · 6,4 km». */
+function sharedCardioText(x) {
+  const t = { duration: 0, distance: 0, steps: 0 };
+  (x.cardio || []).forEach((e) => e.sets.forEach((s) => { t.duration += s[0] || 0; t.distance += s[1] || 0; t.steps += s[2] || 0; }));
+  return fmtCardioSet(t);
+}
+function sharedCardioMin(x) { return (x.cardio || []).reduce((a, e) => a + e.sets.reduce((b, t) => b + (t[0] || 0), 0), 0); }
 function sessionLine(m, x, index) {
   return `<button class="list-item" data-action="fr-session" data-u="${esc(m.user_id)}" data-i="${index}">
     <span class="cal-dot" style="background:${memberColor(m)}"></span>
     <span class="grow"><span class="title">${esc(sessionTitle(x))}</span> <span class="small muted">· ${fmtDate(x.date + 'T12:00:00')}${x.time ? ' · ' + esc(x.time) : ''}</span>
-      <span class="sub" style="display:block">${esc(x.exercises.map((e) => e.name).join(' · ') || (x.type === 'cardio' ? 'Sesión de cardio' : 'Sin ejercicios'))}</span></span>
-    ${threadBadge(m.user_id, x.time ? x.date + 'T' + x.time : '')}<span class="small muted num">${x.type === 'cardio' && !x.workSets ? fmtDur(x.minutes || 0) : plural(x.workSets, 'serie', 'series')}</span></button>`;
+      <span class="sub" style="display:block">${esc(x.exercises.concat(x.cardio || []).map((e) => e.name).join(' · ') || (x.type === 'cardio' ? 'Sesión de cardio' : 'Sin ejercicios'))}</span></span>
+    ${threadBadge(m.user_id, x.time ? x.date + 'T' + x.time : '')}<span class="small muted num">${!x.workSets && (x.cardio || []).length ? fmtDur(sharedCardioMin(x) || x.minutes || 0) : x.type === 'cardio' && !x.workSets ? fmtDur(x.minutes || 0) : plural(x.workSets, 'serie', 'series')}</span></button>`;
 }
 /** Bloque estilo GitHub de 12 semanas para una persona, en su color. */
 function weeksBlock(m, days) {
@@ -5470,7 +5497,7 @@ function openGroupDay(day) {
     title: cap(DF.long.format(new Date(day + 'T12:00:00'))),
     body: items.length ? `<div class="list">${items.map(({ m, x, i }) => `<button class="list-item" data-fs-u="${esc(m.user_id)}" data-fs-i="${i}">
         ${avatar(m)}<span class="grow"><span class="title">${esc(memberName(m))}${m.is_me ? ' (tú)' : ''}</span>
-        <span class="sub" style="display:block">${esc(sessionTitle(x))} · ${esc(C.TYPE_SHORT[x.type])}${x.time ? ' · ' + esc(x.time) : ''} · ${x.minutes ? fmtDur(x.minutes) + ' · ' : ''}${plural(x.workSets, 'serie', 'series')}</span></span>
+        <span class="sub" style="display:block">${esc(sessionTitle(x))} · ${esc(C.TYPE_SHORT[x.type])}${x.time ? ' · ' + esc(x.time) : ''} · ${(x.cardio || []).length && !x.workSets ? esc(sharedCardioText(x)) : `${x.minutes ? fmtDur(x.minutes) + ' · ' : ''}${plural(x.workSets, 'serie', 'series')}`}</span></span>
         ${threadBadge(m.user_id, x.time ? x.date + 'T' + x.time : '')}<span class="small muted">Ver</span></button>`).join('')}</div>` : '<p class="muted">Nadie entrenó este día.</p>',
     onOpen: (root, close) => {
       $('.modal', root).addEventListener('click', (ev) => {
@@ -5488,14 +5515,15 @@ function openFriendSession(uid, index) {
   const setTxt = (t) => (t[2] === 'w' ? 'C ' : t[2] === 'd' ? 'D ' : '') + (t[0] === null ? '' : wNum(t[0])) + '×' + t[1];
   openModal({
     title: `${memberName(m)} · ${sessionTitle(x)}`,
-    body: `<p class="small muted">${esc(cap(DF.long.format(new Date(x.date + 'T12:00:00'))))}${x.time ? ' · ' + esc(x.time) : ''} · ${esc(C.TYPE_LABELS[x.type])}${x.minutes ? ' · ' + fmtDur(x.minutes) : ''}${x.workSets || x.type !== 'cardio' ? ' · ' + plural(x.workSets, 'serie de trabajo', 'series de trabajo') : ''}</p>
+    body: `<p class="small muted">${esc(cap(DF.long.format(new Date(x.date + 'T12:00:00'))))}${x.time ? ' · ' + esc(x.time) : ''} · ${esc(C.TYPE_LABELS[x.type])}${x.minutes ? ' · ' + fmtDur(x.minutes) : ''}${x.workSets || (x.type !== 'cardio' && !(x.cardio || []).length) ? ' · ' + plural(x.workSets, 'serie de trabajo', 'series de trabajo') : ''}</p>
       ${m.summary.weights === false ? '<p class="small faint">Oculta sus kilos: solo se ven las repeticiones.</p>' : ''}
       <div class="fs-list">${x.exercises.map((e) => {
         const mine = state.exercises.find((ex) => S.normName(ex.name) === S.normName(e.name));
         return `<div class="fs-ex"><div class="row spread"><b>${esc(e.name)}</b>${mine && !m.is_me ? `<button class="btn btn-ghost btn-sm" data-fs-ex="${esc(mine.id)}">Mi historial</button>` : ''}</div>
           <div class="fs-sets">${e.sets.map((t) => `<span class="fs-set ${t[2] === 'w' ? 'warm' : t[2] === 'd' ? 'drop' : ''}">${esc(setTxt(t))}</span>`).join('')}</div></div>`;
-      }).join('')}</div>
-      <p class="small faint">C = calentamiento · D = descarga. Pesos en ${unit()}.</p>
+      }).join('')}${(x.cardio || []).map((e) => `<div class="fs-ex"><div class="row spread"><b>${esc(e.name)}</b></div>
+          <div class="fs-sets">${e.sets.map((t) => `<span class="fs-set">${esc(fmtCardioSet({ duration: t[0], distance: t[1], steps: t[2], level: t[3], kcal: t[4] }))}</span>`).join('')}</div></div>`).join('')}</div>
+      ${x.exercises.length ? `<p class="small faint">C = calentamiento · D = descarga. Pesos en ${unit()}.</p>` : ''}
       ${x.time ? threadBox(m.user_id, x.date + 'T' + x.time) : ''}`,
     onClose: afterThreadModal,
     onOpen: (root, close) => {
